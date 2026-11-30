@@ -1,0 +1,73 @@
+name: Build PDF Studio (unsigned IPA)
+
+on:
+  push:
+    paths:
+      - "PDFStudio/**"
+      - ".github/workflows/pdfstudio-ipa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: PDFStudio
+        run: xcodegen generate
+
+      - name: Build for iOS device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project PDFStudio/PDFStudio.xcodeproj \
+            -scheme PDFStudio \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee xcodebuild.log | xcbeautify --renderer github-actions
+
+      - name: Package IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/PDFStudio.app
+          test -d "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry PDFStudio-unsigned.ipa Payload
+          ls -lh PDFStudio-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDFStudio-unsigned-ipa
+          path: PDFStudio-unsigned.ipa
+
+      - name: Publish pre-release with IPA
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pdfstudio-build-${{ github.run_number }}
+          name: PDF Studio build ${{ github.run_number }} (unsigned)
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          files: PDFStudio-unsigned.ipa
+          body: |
+            Unsigned iPad build of PDF Studio from ${{ github.sha }}.
+            Re-sign with your own certificate and provisioning profile before installing.
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log

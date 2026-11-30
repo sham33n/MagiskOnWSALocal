@@ -1,0 +1,4 @@
+PDFStudio.xcodeproj/
+build/
+*.ipa
+Payload/
