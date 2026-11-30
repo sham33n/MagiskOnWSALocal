@@ -249,7 +249,6 @@ struct PageManagerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selection = Set<ObjectIdentifier>()
     @State private var editMode: EditMode = .active
-    @State private var showInsertFile = false
     @State private var message: String?
 
     var body: some View {
@@ -303,7 +302,7 @@ struct PageManagerView: View {
                         Button { model.insertBlankPage(after: insertionIndex) } label: {
                             Label("Blank Page", systemImage: "doc")
                         }
-                        Button { showInsertFile = true } label: {
+                        Button { insertFromFiles() } label: {
                             Label("Pages from Another PDF…", systemImage: "doc.badge.plus")
                         }
                     } label: {
@@ -319,14 +318,18 @@ struct PageManagerView: View {
                     .disabled(selection.isEmpty)
                 }
             }
-            .fileImporter(isPresented: $showInsertFile, allowedContentTypes: [.pdf]) { result in
-                if case let .success(url) = result {
-                    model.insertPages(from: url, after: insertionIndex)
-                }
-            }
             .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK", role: .cancel) {}
             }
+        }
+    }
+
+    private func insertFromFiles() {
+        let index = insertionIndex
+        DocumentPicker.shared.present(allowsMultiple: false) { urls in
+            guard let url = urls.first else { return }
+            model.insertPages(from: url, after: index)
+            DocumentPicker.cleanUp(urls)
         }
     }
 

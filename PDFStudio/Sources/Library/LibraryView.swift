@@ -23,7 +23,6 @@ struct LibraryView: View {
 
     @State private var path: [PDFFileItem] = []
     @State private var searchText = ""
-    @State private var showImporter = false
     @State private var showScanner = false
     @State private var showPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -76,12 +75,8 @@ struct LibraryView: View {
                 path = [item]
             }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
-            guard case let .success(urls) = result else { return }
-            let imported = library.importFiles(urls)
-            if imported.count == 1, let item = library.item(for: imported[0]) {
-                path.append(item)
-            }
+        .onDrop(of: [.pdf], isTargeted: nil) { providers in
+            handleDrop(providers)
         }
         .fullScreenCover(isPresented: $showScanner) {
             DocumentScannerView { images in
@@ -186,7 +181,7 @@ struct LibraryView: View {
                 }
                 .disabled(library.files.count < 2)
                 Menu {
-                    Button { showImporter = true } label: { Label("Import PDF…", systemImage: "folder") }
+                    Button { importFromFiles() } label: { Label("Import PDF…", systemImage: "folder") }
                     Button { showScanner = true } label: { Label("Scan Document", systemImage: "doc.viewfinder") }
                         .disabled(!VNDocumentCameraViewController.isSupported)
                     Button { showPhotoPicker = true } label: { Label("Photos to PDF", systemImage: "photo.on.rectangle") }
@@ -262,7 +257,7 @@ struct LibraryView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             HStack {
-                Button { showImporter = true } label: { Label("Import PDF", systemImage: "folder") }
+                Button { importFromFiles() } label: { Label("Import PDF", systemImage: "folder") }
                     .buttonStyle(.borderedProminent)
                 Button { showScanner = true } label: { Label("Scan", systemImage: "doc.viewfinder") }
                     .buttonStyle(.bordered)
@@ -278,6 +273,36 @@ struct LibraryView: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH.mm"
         return formatter.string(from: Date())
+    }
+
+    private func importFromFiles() {
+        DocumentPicker.shared.present(allowsMultiple: true) { urls in
+            let imported = library.importFiles(urls)
+            DocumentPicker.cleanUp(urls)
+            if imported.count == 1, let item = library.item(for: imported[0]) {
+                path.append(item)
+            }
+        }
+    }
+
+    /// Accepts PDFs dragged in from the Files app (Split View / Slide Over).
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        let pdfProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }
+        guard !pdfProviders.isEmpty else { return false }
+        for provider in pdfProviders {
+            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, _ in
+                guard let url else { return }
+                // The provided URL is only valid inside this callback, so copy it out first.
+                let name = provider.suggestedName ?? url.deletingPathExtension().lastPathComponent
+                let temp = PDFUtilities.temporaryURL(named: name)
+                guard (try? FileManager.default.copyItem(at: url, to: temp)) != nil else { return }
+                DispatchQueue.main.async {
+                    library.importFiles([temp])
+                    DocumentPicker.cleanUp([temp])
+                }
+            }
+        }
+        return true
     }
 
     private func merge() {
